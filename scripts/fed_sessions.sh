@@ -13,7 +13,8 @@
 # to a stable project namespace for manual use.
 #
 # Override launch commands completely with FED_CLAUDE_CMD, FED_CODEX_CMD, or
-# FED_HERMES_CMD. Otherwise, add structured launch options with:
+# FED_HERMES_CMD. Registered specialists expose their own command override
+# (for example FED_KIMI_UX_CMD). Otherwise, add structured launch options with:
 #   FED_CLAUDE_MODEL, FED_CLAUDE_EFFORT
 #   FED_CODEX_MODEL, FED_CODEX_EFFORT
 #   FED_HERMES_MODEL, FED_HERMES_PROVIDER
@@ -32,6 +33,7 @@ SKILL_DIR=""
 if [ -n "$SCRIPT_DIR" ] && skill_dir="$(cd "$SCRIPT_DIR/.." 2>/dev/null && pwd)"; then
   SKILL_DIR="$skill_dir"
 fi
+FED_AGENT_HELPER="$SCRIPT_DIR/fed_agent.py"
 
 die() {
   echo "ERROR: $*" >&2
@@ -92,6 +94,20 @@ csv_to_words() {
   printf '%s' "$1" | tr ',' ' '
 }
 
+registry_field() {
+  "$FED_AGENT_HELPER" field "$1" "$2" 2>/dev/null
+}
+
+registry_override() {
+  peer="$1"
+  env_name="$(registry_field "$peer" command_env)" || return 1
+  case "$env_name" in
+    FED_[A-Z0-9_]*_CMD) ;;
+    *) return 1 ;;
+  esac
+  printenv "$env_name" 2>/dev/null || true
+}
+
 agent_cmd() {
   case "$1" in
     claude)
@@ -143,7 +159,14 @@ agent_cmd() {
       fi
       printf '%s\n' "$cmd"
       ;;
-    *) return 1 ;;
+    *)
+      override="$(registry_override "$1")" || return 1
+      if [ -n "$override" ]; then
+        printf '%s\n' "$override"
+      else
+        registry_field "$1" command
+      fi
+      ;;
   esac
 }
 
@@ -152,7 +175,7 @@ agent_default_exe() {
     claude) echo "claude" ;;
     codex) echo "codex" ;;
     hermes) echo "hermes" ;;
-    *) return 1 ;;
+    *) registry_field "$1" executable ;;
   esac
 }
 
@@ -161,7 +184,7 @@ agent_has_override() {
     claude) [ -n "${FED_CLAUDE_CMD:-}" ] ;;
     codex) [ -n "${FED_CODEX_CMD:-}" ] ;;
     hermes) [ -n "${FED_HERMES_CMD:-}" ] ;;
-    *) return 1 ;;
+    *) [ -n "$(registry_override "$1")" ] ;;
   esac
 }
 
@@ -230,7 +253,7 @@ attach_cmd() {
 emit_agent_output() {
   agent="$1"
   session="$2"
-  upper="$(printf '%s' "$agent" | tr '[:lower:]' '[:upper:]')"
+  upper="$(printf '%s' "$agent" | tr '[:lower:]-' '[:upper:]_')"
   quoted_attach="$(shell_single_quote "$(attach_cmd "$session")")"
   printf '%s_SESSION=%s\n' "$upper" "$session"
   printf '%s_ATTACH_CMD=%s\n' "$upper" "$quoted_attach"
@@ -386,8 +409,12 @@ print_attach_block() {
 
 if [ "$#" -gt 0 ]; then
   agents="$*"
+elif [ -n "${FED_AGENTS:-}" ]; then
+  agents="$(csv_to_words "$FED_AGENTS")"
 else
-  agents="$(csv_to_words "${FED_AGENTS:-claude,codex,hermes}")"
+  preset="${FED_PRESET:-default}"
+  agents="$("$FED_AGENT_HELPER" resolve --preset "$preset")" ||
+    die "could not resolve peer preset '$preset'"
 fi
 
 available_count=0
@@ -401,6 +428,7 @@ for agent in $agents; do
     *" $agent "*) continue ;;
   esac
   seen_agents="$seen_agents$agent "
+  registry_field "$agent" runtime >/dev/null || die "unknown peer '$agent'"
   out="$(ensure_agent "$agent")" || exit $?
   if [ -n "$out" ]; then
     echo "$out"
@@ -415,7 +443,7 @@ for agent in $agents; do
 done
 
 if [ "$available_count" -lt 2 ]; then
-  die "federation needs at least two available peer sessions; got $available_count. Install/authenticate at least two of: claude, codex, hermes."
+  die "federation needs at least two available peer sessions; got $available_count. Install/authenticate at least two selected registered peers."
 fi
 
 print_attach_block "$attach_sessions"

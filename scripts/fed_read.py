@@ -32,6 +32,24 @@ import urllib.parse
 from pathlib import Path
 
 
+SCRIPT_DIR = Path(__file__).resolve().parent
+REGISTRY_PATH = SCRIPT_DIR.parent / "agents" / "peers.json"
+
+
+def peer_config(peer_id):
+    try:
+        registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        peer = registry["peers"][peer_id]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ExtractError(2, f"ERROR: unknown peer: {peer_id}\n")
+    if not isinstance(peer, dict):
+        raise ExtractError(2, f"ERROR: unknown peer: {peer_id}\n")
+    reader = peer.get("reader")
+    if reader not in ("claude", "codex", "hermes"):
+        raise ExtractError(2, f"ERROR: peer {peer_id!r} has unsupported reader {reader!r}\n")
+    return peer
+
+
 class ExtractError(Exception):
     def __init__(self, code, message):
         super().__init__(message)
@@ -805,15 +823,21 @@ def hermes_read(key=None):
 
 
 def extract(agent, nonce=None, source_path=None, unsafe_latest=False):
-    if agent not in ("claude", "codex", "hermes"):
-        raise ExtractError(2, f"ERROR: unknown agent: {agent}\n")
+    peer = peer_config(agent)
+    reader = peer["reader"]
     if nonce and not validate_nonce(nonce):
         raise ExtractError(2, f"ERROR: invalid nonce format: {nonce!r}\n")
     if not nonce and not unsafe_latest:
         raise ExtractError(2, "ERROR: --nonce is required. Use --unsafe-latest only for manual debugging.\n")
-    if agent == "hermes":
-        return extract_hermes(nonce, source_path)
-    return extract_jsonl(agent, nonce, source_path)
+    if source_path is None and reader == "hermes" and peer.get("profile"):
+        base = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))).expanduser()
+        source_path = base / "profiles" / peer["profile"] / "state.db"
+    if reader == "hermes":
+        result = extract_hermes(nonce, source_path)
+    else:
+        result = extract_jsonl(reader, nonce, source_path)
+    result["agent"] = agent
+    return result
 
 
 def write_receipt(result, receipt_dir):
@@ -848,7 +872,7 @@ def write_receipt(result, receipt_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("agent", choices=["claude", "codex", "hermes"])
+    ap.add_argument("agent")
     ap.add_argument("--nonce")
     ap.add_argument("--match-file")
     ap.add_argument("--source")
@@ -864,7 +888,13 @@ def main():
     if not key and a.match_file and os.path.exists(a.match_file):
         key = norm(open(a.match_file, errors="replace").read())[:80]
 
-    if a.agent == "hermes" and a.unsafe_latest:
+    try:
+        reader = peer_config(a.agent)["reader"]
+    except ExtractError as e:
+        sys.stderr.write(e.message)
+        sys.exit(e.code)
+
+    if reader == "hermes" and a.unsafe_latest:
         sys.stderr.write("[fed_read] WARNING: --unsafe-latest; reading the most-recent Hermes user turn.\n")
     elif not key and a.unsafe_latest:
         sys.stderr.write("[fed_read] WARNING: --unsafe-latest; falling back to most-recent transcript.\n")
@@ -875,13 +905,13 @@ def main():
             require_no_tool_window(result)
         if a.require_no_tool_audit:
             require_no_tool_audit(result)
-        if a.agent == "hermes":
+        if reader == "hermes":
             session = result.get("session_id", "")
             if str(result.get("source_path", "")).startswith(REMOTE_HERMES_SOURCE_PREFIX):
                 label = result.get("source_label") or result["source_path"]
-                sys.stderr.write(f"[fed_read hermes remote] {label} session={session}\n")
+                sys.stderr.write(f"[fed_read {a.agent} remote] {label} session={session}\n")
             else:
-                sys.stderr.write(f"[fed_read hermes] {result['source_path']} session={session}\n")
+                sys.stderr.write(f"[fed_read {a.agent}] {result['source_path']} session={session}\n")
         else:
             sys.stderr.write(f"[fed_read {a.agent}] {result['source_path']}\n")
         if a.receipt_dir:

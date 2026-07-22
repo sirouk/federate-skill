@@ -110,12 +110,16 @@ class UpdateHardening(unittest.TestCase):
         if not (ROOT / ".git").exists():
             self.skipTest("requires git checkout")
         expected = [
+            "agents/peers.json",
+            "agents/prompts/kimi-ux.md",
+            "agents/knowledge/marketta-product-design.md",
             "profiles/llm_opa.meta.json",
             "profiles/llm_opa.min.txt",
             "profiles/model_policy.v1.json",
             "scripts/SPEC_fed_cross.md",
             "scripts/SPEC_fed_round_check.md",
             "scripts/fed_cross.py",
+            "scripts/fed_agent.py",
             "scripts/fed_agent_check.py",
             "scripts/fed_profile_check.py",
             "scripts/fed_ready.sh",
@@ -129,6 +133,7 @@ class UpdateHardening(unittest.TestCase):
             "scripts/tests/test_fed_round_check.py",
             "scripts/tests/test_fed_send_profile.py",
             "scripts/tests/test_fed_agent_check.py",
+            "scripts/tests/test_kimi_ux_peer.py",
             "scripts/tests/test_update_hardening.py",
         ]
         p = subprocess.run(

@@ -22,6 +22,9 @@ RAW="${FEDERATE_RAW:-https://raw.githubusercontent.com/sirouk/federate-skill/$RE
 FILES=(
   SKILL.md
   agents/openai.yaml
+  agents/peers.json
+  agents/prompts/kimi-ux.md
+  agents/knowledge/marketta-product-design.md
   profiles/llm_opa.meta.json
   profiles/llm_opa.min.txt
   profiles/model_policy.v1.json
@@ -37,6 +40,7 @@ FILES=(
   scripts/fed_update_check.sh
   scripts/fed_profile_check.py
   scripts/fed_agent_check.py
+  scripts/fed_agent.py
   scripts/tests/test_fed_cross.py
   scripts/tests/test_fed_profile_check.py
   scripts/tests/test_fed_read_receipts_impl.py
@@ -46,6 +50,7 @@ FILES=(
   scripts/tests/test_fed_round_check.py
   scripts/tests/test_fed_send_profile.py
   scripts/tests/test_fed_agent_check.py
+  scripts/tests/test_kimi_ux_peer.py
   scripts/tests/test_update_hardening.py
 )
 

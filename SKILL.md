@@ -1,6 +1,6 @@
 ---
 name: federate
-description: "Run an explicit cross-agent federation loop between two or more tmux-backed peer agents: Claude, Codex, and Hermes when available. Use when the user says \"federate\", \"fed-synth\", or \"federation\", or explicitly asks for independent cross-agent review, mandatory cross-pollination, convergence confidence, confidence polling, test-first build role assignment, human-in-the-loop synthesis, or delegated project-owner progression."
+description: "Run an explicit cross-agent federation loop between two or more registered tmux-backed peer agents: Claude, Codex, Hermes, and opt-in specialists such as Kimi UX when available. Use when the user says \"federate\", \"fed-synth\", or \"federation\", or explicitly asks for independent cross-agent review, mandatory cross-pollination, convergence confidence, confidence polling, test-first build role assignment, human-in-the-loop synthesis, or delegated project-owner progression."
 ---
 
 # Federate - Federation & Synthesis of Intelligence
@@ -13,8 +13,10 @@ rounds. Every round includes independent peer responses, confidence polling,
 verbatim cross-pollination, revised confidence after crossing, and coordinator
 synthesis. The coordinator is the agent using this skill; the operator is the
 user unless the user explicitly delegates project-owner judgment to the
-coordinator. The peer set is any two or more available tmux-backed agents among
-Claude, Codex, and Hermes.
+coordinator. The peer set is any two or more available registered tmux-backed
+agents. The default preset is Claude, Codex, and Hermes. The opt-in `ux` preset
+adds Kimi UX, an isolated OpenRouter `moonshotai/kimi-k3` Hermes profile with
+durable UX/UI specialization and Marketta product-design knowledge.
 
 Skill installation controls which agent hosts can act as coordinator. It does not control which agents can participate as peers. Peer agents do not need this skill installed; they only need their CLI installed, authenticated, and reachable through tmux.
 
@@ -45,8 +47,9 @@ One invocation means one complete federation iteration:
 7. Send to all peers independently before reading any peer.
 8. Record the sent nonces in a round manifest, then read replies with
    receipt sidecars.
-9. After each peer's first successful nonce-bound reply, record that launch as
-   the last successful selection.
+9. After each model-checker-managed native peer's first successful nonce-bound
+   reply, record that launch as the last successful selection. Specialist
+   profiles such as Kimi use their lifecycle doctor instead.
 10. Generate and verify tamper-evident cross briefs, then run the round
    accountability check.
 11. Cross-pollinate each peer with the other peers' verified verbatim replies.
@@ -293,6 +296,33 @@ used, including the resolved model when the peer exposes it.
 
 ## Bootstrap Peers
 
+Registered peers and presets live in `agents/peers.json`. List them with:
+
+```bash
+/absolute/path/to/federate/scripts/fed_agent.py list
+```
+
+Kimi UX is opt-in. Before its first use, set up and diagnose the isolated
+profile:
+
+```bash
+/absolute/path/to/federate/scripts/fed_agent.py setup kimi-ux --env-file /path/to/.env
+/absolute/path/to/federate/scripts/fed_agent.py doctor kimi-ux
+```
+
+The source environment file must contain `OPENROUTER_API_KEY`. Setup reads only
+that named value, writes it to the profile `.env` with mode `0600`, never prints
+it, and composes the registered core prompt and knowledge packs into `SOUL.md`.
+Do not put the key in a command argument, relay artifact, prompt, ledger, or
+repository.
+
+Use `FED_PRESET=ux` only when the object materially involves UX/UI,
+interaction, accessibility, a design system, or inspectable visual evidence.
+Kimi remains read-only by default and gains no extra voting authority from its
+specialization. The native model checker still governs Claude/Codex/Hermes;
+Kimi's fixed profile is governed by `fed_agent.py doctor`, so do not call
+`fed_agent_check.py record-success` for it.
+
 After creating `$RELAY`, run `scripts/fed_sessions.sh` before any send and after
 any uncertainty about live peer sessions. Do not ask the operator to start tmux.
 The script starts the tmux server if needed, reuses only matching namespaced
@@ -319,12 +349,15 @@ The base launch commands keep federation peers in yolo/no-prompt mode:
 
 Runtime controls:
 
+- `FED_PRESET=ux` selects the registered UX peer set. The default preset remains
+  Claude, Codex, and Hermes.
 - `FED_AGENTS=claude,codex` limits the runtime peer set; positional args work too: `fed_sessions.sh claude codex`. This is independent of where the skill is installed.
 - `FED_NS` sets the federation/thread namespace. Skill-driven runs must set it
   from `$RELAY`; manual runs fall back to project scope.
 - `FED_NS_ROOT` overrides the canonical project root. By default the script
   uses `git rev-parse --show-toplevel`, else `pwd -P`.
-- `FED_CLAUDE_CMD`, `FED_CODEX_CMD`, and `FED_HERMES_CMD` are opaque total
+- `FED_CLAUDE_CMD`, `FED_CODEX_CMD`, `FED_HERMES_CMD`, and
+  `FED_KIMI_UX_CMD` are opaque total
   command overrides. `fed_sessions.sh` does not parse them or append model,
   provider, or effort flags.
 - Structured launch controls are `FED_CLAUDE_MODEL`, `FED_CLAUDE_EFFORT`,
@@ -543,6 +576,8 @@ mkdir -p "$ROUND"
 /absolute/path/to/federate/scripts/fed_send.sh "<printed-codex-session>" "$ROUND/brief_codex.md" > "$ROUND/nonce_codex"
 # only if HERMES_SESSION was printed:
 /absolute/path/to/federate/scripts/fed_send.sh "<printed-hermes-session>" "$ROUND/brief_hermes.md" > "$ROUND/nonce_hermes"
+# only if KIMI_UX_SESSION was printed:
+/absolute/path/to/federate/scripts/fed_send.sh "<printed-kimi-ux-session>" "$ROUND/brief_kimi_ux.md" > "$ROUND/nonce_kimi_ux"
 ```
 
 Immediately write `$ROUND/round_manifest.json` for the independent phase,
@@ -583,6 +618,8 @@ redirection:
 /absolute/path/to/federate/scripts/fed_read.py codex  --nonce "$(cat "$ROUND/nonce_codex")"  --receipt-dir "$ROUND"
 # only if you sent to Hermes:
 /absolute/path/to/federate/scripts/fed_read.py hermes --nonce "$(cat "$ROUND/nonce_hermes")" --receipt-dir "$ROUND"
+# only if you sent to Kimi UX:
+/absolute/path/to/federate/scripts/fed_read.py kimi-ux --nonce "$(cat "$ROUND/nonce_kimi_ux")" --receipt-dir "$ROUND"
 ```
 
 Sanity-check each read before using it:
@@ -592,7 +629,7 @@ Sanity-check each read before using it:
 - A matched nonce with an empty turn means the peer is still working; wait again and read with the same nonce.
 - `nonce NOT FOUND` means the answer has not landed or the send failed; wait/retry the read, do not fall back.
 
-After an agent's first read passes these checks, call
+After a native Claude, Codex, or Hermes agent's first read passes these checks, call
 `fed_agent_check.py record-success` with that session's actual provider, model,
 effort, execution mode, and catalog fingerprint. Do this once per launched peer
 for the invocation. A send, `CREATED`, or `READY` result is not proof that the
@@ -650,6 +687,8 @@ Send all cross briefs before reading any cross reply:
 /absolute/path/to/federate/scripts/fed_send.sh "<printed-codex-session>" "$ROUND/cross_codex.md" > "$ROUND/nonce_cross_codex"
 # only if Hermes produced a valid independent receipt and was included in --peers:
 /absolute/path/to/federate/scripts/fed_send.sh "<printed-hermes-session>" "$ROUND/cross_hermes.md" > "$ROUND/nonce_cross_hermes"
+# only if Kimi UX produced a valid independent receipt and was included in --peers:
+/absolute/path/to/federate/scripts/fed_send.sh "<printed-kimi-ux-session>" "$ROUND/cross_kimi-ux.md" > "$ROUND/nonce_cross_kimi-ux"
 ```
 
 Then wait and read by the new nonces with the cross-show gates enabled:
@@ -658,6 +697,7 @@ Then wait and read by the new nonces with the cross-show gates enabled:
 /absolute/path/to/federate/scripts/fed_read.py claude --nonce "$(cat "$ROUND/nonce_cross_claude")" --no-tool-window --require-no-tool-audit
 /absolute/path/to/federate/scripts/fed_read.py codex  --nonce "$(cat "$ROUND/nonce_cross_codex")"  --no-tool-window --require-no-tool-audit
 /absolute/path/to/federate/scripts/fed_read.py hermes --nonce "$(cat "$ROUND/nonce_cross_hermes")" --no-tool-window --require-no-tool-audit
+/absolute/path/to/federate/scripts/fed_read.py kimi-ux --nonce "$(cat "$ROUND/nonce_cross_kimi-ux")" --no-tool-window --require-no-tool-audit
 ```
 
 Store cross-reply reads in distinct files or a distinct receipt directory such
@@ -771,6 +811,9 @@ For result-bearing evaluations, pre-register methodology, thresholds, and verdic
   so every sent nonce is accounted by a source receipt or an explicit
   unavailable entry with evidence.
 - `fed_read.py hermes` searches `${HERMES_HOME:-~/.hermes}/state.db` and profile `state.db` files for the nonce marker in an active user message, then returns assistant messages from that same session until the next user turn.
+- `fed_read.py kimi-ux` resolves through the peer registry and reads only the
+  exact `kimi-ux` profile database; it never accepts a match from generic Hermes
+  state or another profile.
 - For a Hermes peer launched on another host, set `FED_HERMES_REMOTE_READ=ssh`,
   `FED_HERMES_SSH_CMD`, and optionally `FED_HERMES_REMOTE_STATE_DB`. Remote
   reads use the same top-and-bottom nonce, window-hash, and tool-event semantics
@@ -826,9 +869,9 @@ The ledger is the round memory. If a fact is load-bearing and not in the ledger 
 
 ## Files
 
-- `scripts/fed_sessions.sh`: start/reuse namespaced tmux peer sessions for Claude, Codex, and Hermes; prints namespace, root, session names, and read-only attach commands.
+- `scripts/fed_sessions.sh`: start/reuse registered namespaced tmux peer sessions; prints namespace, root, session names, and read-only attach commands.
 - `scripts/fed_send.sh <session> <msgfile>`: nonce-tag, bracketed-paste, verify, and submit; stdout is the bare nonce.
-- `scripts/fed_read.py <claude|codex|hermes> --nonce N [--receipt-dir DIR]`: return the peer's verbatim answer anchored by nonce and optionally mint receipt sidecars.
+- `scripts/fed_read.py <registered-peer> --nonce N [--receipt-dir DIR]`: return the peer's verbatim answer anchored by nonce and optionally mint receipt sidecars.
 - `scripts/fed_cross.py generate|verify [--round N]`: create and verify receipt-bound, tamper-evident cross briefs.
 - `scripts/fed_round_check.py --relay DIR [--round N]`: fail the round if any sent nonce is omitted or lacks unavailable evidence.
 - `scripts/fed_ready.sh <session...>`: drive managed peer panes to a live composer; safely clear known startup interstitials or report a blocker.
@@ -838,9 +881,17 @@ The ledger is the round memory. If a fact is load-bearing and not in the ledger 
 - `scripts/fed_agent_check.py check|ack-catalog|record-success`: discover
   evidence-qualified selections, reconcile durable signal decisions, and record
   a nonce-proven successful launch.
+- `scripts/fed_agent.py`: list registered peers/presets and setup, diagnose, or
+  remove managed specialist profiles.
 - `profiles/llm_opa.min.txt`, `profiles/llm_opa.meta.json`: managed default coordinator and peer operating profile plus source metadata.
 - `profiles/model_policy.v1.json`: versioned provider/model quality policy used
   with the evidence each agent exposes.
 - `scripts/SPEC_fed_cross.md`, `scripts/SPEC_fed_round_check.md`: human-readable sealed contracts for the receipt-bound cross and round-accountability gates.
 - `scripts/tests/`: hermetic regression tests for the federation scripts and install/update hardening.
 - `agents/openai.yaml`: Codex UI metadata; disables implicit invocation.
+- `agents/peers.json`: peer registry, launch adapters, readers, and named
+  presets.
+- `agents/prompts/kimi-ux.md`: durable Kimi UX role and federation response
+  contract.
+- `agents/knowledge/marketta-product-design.md`: curated Marketta product,
+  surface-specific design, cross-functional gate, and Kimi K3 craft knowledge.

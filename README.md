@@ -1,7 +1,9 @@
 # federate
 
-Federate runs a lockstep review loop across two or more peer agents in tmux:
-Claude, Codex, and Hermes when installed. The coordinator asks peers
+Federate runs a lockstep review loop across two or more registered peer agents
+in tmux. The default preset is Claude, Codex, and Hermes when installed;
+optional presets can add specialists such as Kimi UX, an OpenRouter-backed Kimi
+K3 profile. The coordinator asks peers
 independently, cross-pollinates their verbatim replies, assesses convergence, and
 brings a synthesis back to the operator for the decision.
 
@@ -28,6 +30,7 @@ stress test is the useful signal. The disagreements are the work queue.
   - `claude`
   - `codex`
   - `hermes`
+- Optional Kimi UX peer: Hermes plus an OpenRouter API key
 - `bash`, `python3`, and standard Unix tools
 
 You do not need to start tmux yourself. `fed_sessions.sh` starts the tmux server
@@ -44,7 +47,8 @@ There are two separate scopes:
 - **Federation peer scope**: which tmux-backed peer CLIs participate in a
   round. Peers do not need this skill installed; they only need their CLI
   installed and authenticated. The coordinator controls peers with
-  `FED_AGENTS`, defaulting to all available peers.
+  named presets or `FED_AGENTS`; the default preset remains Claude, Codex, and
+  Hermes.
 
 The installer updates all supported coordinator homes it can write:
 Claude Code, Codex, and Hermes. It also writes `.federate-install.json` with the
@@ -62,7 +66,9 @@ Run exactly:
 `curl -fsSL https://raw.githubusercontent.com/sirouk/federate-skill/main/install.sh | bash`
 
 Verify that the installed directory contains SKILL.md, agents/openai.yaml,
-.federate-install.json, profiles/model_policy.v1.json, and executable
+agents/peers.json, agents/prompts/kimi-ux.md,
+agents/knowledge/marketta-product-design.md, .federate-install.json,
+profiles/model_policy.v1.json, and executable scripts/fed_agent.py,
 scripts/fed_agent_check.py, scripts/fed_sessions.sh,
 scripts/fed_send.sh, scripts/fed_read.py, scripts/fed_cross.py,
 scripts/fed_round_check.py, scripts/fed_ready.sh, scripts/fed_wait.sh, and
@@ -95,6 +101,38 @@ The same command is also the manual update command. Restart or refresh the
 agent session after installing or updating. In Codex, invoke with
 `$federate`, choose it from `/skills`, or explicitly say `federate`; do not
 expect a built-in `/federate` command in every Codex surface.
+
+### Optional Kimi UX peer
+
+Kimi UX is an isolated Hermes profile pinned to OpenRouter model
+`moonshotai/kimi-k3`. Setup composes its core UX role with an auditable Marketta
+product-design field manual. It applies different success tests to owner
+workspaces, operator consoles, client websites, and Marketta's public brand
+instead of transplanting one visual style everywhere.
+
+Set it up from an environment file containing `OPENROUTER_API_KEY`:
+
+```bash
+/path/to/federate/scripts/fed_agent.py setup kimi-ux --env-file /path/to/.env
+/path/to/federate/scripts/fed_agent.py doctor kimi-ux
+```
+
+Setup reads only the named key, writes it into the isolated profile `.env` with
+mode `0600`, and composes the registered prompt and knowledge packs into
+`SOUL.md`. It never prints the credential or modifies the source environment
+file. `doctor` detects model, credential, prompt, or knowledge drift.
+
+Kimi UX is opt-in because every complete federation round calls each selected
+peer independently and again after cross-pollination. Start a UX round with:
+
+```bash
+FED_PRESET=ux FED_NS="$(basename "$RELAY")" /path/to/federate/scripts/fed_sessions.sh
+```
+
+The existing model-selection checker remains authoritative for native Claude,
+Codex, and Hermes sessions. The Kimi profile is independently pinned and
+validated by `fed_agent.py doctor`; do not feed it through
+`fed_agent_check.py record-success`.
 
 ### Update
 
@@ -152,8 +190,9 @@ The coordinator will:
 7. Send all briefs before reading any answer.
 8. Write `$ROUND/round_manifest.json`, then read each peer by nonce from
    transcript/state with `fed_read.py --receipt-dir "$ROUND"`.
-9. After each peer's first successful nonce-bound reply, use
-   `fed_agent_check.py record-success` to remember that launch.
+9. After each native Claude/Codex/Hermes peer's first successful nonce-bound
+   reply, use `fed_agent_check.py record-success` to remember that launch.
+   Specialist profiles use `fed_agent.py doctor` instead.
 10. Generate receipt-bound cross briefs with
    `fed_cross.py generate --relay "$RELAY" --round N`, verify them with
    `fed_cross.py verify --relay "$RELAY" --round N`, and run
@@ -236,11 +275,13 @@ Runtime overrides:
 
 ```bash
 FED_NS="$(basename "$RELAY")" /path/to/federate/scripts/fed_sessions.sh
+FED_PRESET=ux /path/to/federate/scripts/fed_sessions.sh
 FED_AGENTS=claude,codex /path/to/federate/scripts/fed_sessions.sh
 FED_NS_ROOT=/path/to/project /path/to/federate/scripts/fed_sessions.sh
 FED_CLAUDE_CMD='claude' /path/to/federate/scripts/fed_sessions.sh
 FED_CODEX_CMD='codex' /path/to/federate/scripts/fed_sessions.sh
 FED_HERMES_CMD='hermes --cli' /path/to/federate/scripts/fed_sessions.sh
+FED_KIMI_UX_CMD='kimi-ux --cli --yolo' /path/to/federate/scripts/fed_sessions.sh
 FED_CLAUDE_MODEL=best FED_CLAUDE_EFFORT=max /path/to/federate/scripts/fed_sessions.sh
 FED_CODEX_MODEL=MODEL FED_CODEX_EFFORT=max /path/to/federate/scripts/fed_sessions.sh
 FED_HERMES_PROVIDER=PROVIDER FED_HERMES_MODEL=MODEL /path/to/federate/scripts/fed_sessions.sh
@@ -492,17 +533,22 @@ environment needs additional busy markers.
 SKILL.md
 agents/
   openai.yaml       Codex UI metadata and explicit-invocation policy
+  peers.json        peer registry and named presets
+  prompts/kimi-ux.md
+                    Kimi UX role and federation response contract
+  knowledge/marketta-product-design.md
+                    Marketta surface, gate, and Kimi K3 field manual
 profiles/
   llm_opa.min.txt   managed default coordinator and peer operating profile
   llm_opa.meta.json source commit, hash, and license metadata
   model_policy.v1.json
                     versioned quality policy applied to agent-specific signals
 scripts/
+  fed_agent.py       list/setup/doctor/remove registered specialist peers
   fed_agent_check.py
                    combine agent signals and maintain external successful-launch
                    and fingerprint-acknowledgment state
-  fed_sessions.sh  create/reuse tmux sessions and print attach commands for
-                   Claude, Codex, Hermes
+  fed_sessions.sh  create/reuse registered tmux sessions and print attach commands
   fed_send.sh      nonce-tag, bracketed-paste, verify, submit
   fed_read.py      read transcripts/state by nonce; optionally mint receipts
   fed_cross.py     generate/verify receipt-bound verbatim cross briefs
@@ -539,6 +585,8 @@ install.sh         install into Claude, Codex, and Hermes skill homes
   synthesis.
 - `fed_read.py hermes` searches `${HERMES_HOME:-~/.hermes}/state.db` and profile
   databases for the nonce.
+- `fed_read.py kimi-ux` reads only the exact `kimi-ux` profile database, so a
+  nonce collision in another Hermes profile cannot become the specialist reply.
 - `fed_read.py hermes` can read a remote peer DB over SSH with
   `FED_HERMES_REMOTE_READ=ssh` and `FED_HERMES_SSH_CMD`; remote receipts remain
   re-extractable through a `hermes+ssh://cmd-<sha256>/<db>` source path that

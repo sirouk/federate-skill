@@ -247,7 +247,7 @@ class FedSessionsAttachTests(unittest.TestCase):
     def assert_attaches_match(self, values: dict[str, str], *agents: str):
         lines = list(values)
         for agent in agents:
-            upper = agent.upper()
+            upper = agent.upper().replace("-", "_")
             session_key = f"{upper}_SESSION"
             attach_key = f"{upper}_ATTACH_CMD"
             self.assertIn(session_key, values)
@@ -279,6 +279,43 @@ class FedSessionsAttachTests(unittest.TestCase):
                 proc.stderr,
             )
         self.assertIn("# Attach commands to watch peers", proc.stderr)
+
+    def test_ux_preset_adds_profile_backed_kimi_peer(self):
+        proc, state, eval_proc, attached = self.run_sessions(
+            executables=("claude", "codex", "hermes", "kimi-ux"),
+            eval_stdout=True,
+            env_overrides={"FED_PRESET": "ux"},
+        )
+
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIsNotNone(eval_proc)
+        self.assertEqual(eval_proc.returncode, 0, eval_proc.stderr)
+        self.assertFalse(attached)
+        values = self.assignments(proc.stdout)
+        self.assert_attaches_match(values, "claude", "codex", "hermes", "kimi-ux")
+        self.assertEqual(
+            self.launched_command(state, "kimi-ux"),
+            "kimi-ux --cli --yolo",
+        )
+
+    def test_default_peer_set_does_not_include_optional_kimi_peer(self):
+        proc, _state, _eval_proc, _attached = self.run_sessions(
+            executables=("claude", "codex", "hermes", "kimi-ux"),
+        )
+
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        values = self.assignments(proc.stdout)
+        self.assertNotIn("KIMI_UX_SESSION", values)
+
+    def test_unknown_explicit_peer_fails_before_tmux_creation(self):
+        proc, state, _eval_proc, _attached = self.run_sessions(
+            "not-real",
+            "claude",
+        )
+
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("unknown peer", proc.stderr)
+        self.assertEqual(state["sessions"], {})
 
     def test_skipped_agent_gets_no_session_or_attach_command(self):
         proc, _state, _eval_proc, _attached = self.run_sessions(

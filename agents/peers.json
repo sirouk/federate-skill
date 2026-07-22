@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "presets": {
+    "default": [
+      "claude",
+      "codex",
+      "hermes"
+    ],
+    "ux": [
+      "claude",
+      "codex",
+      "hermes",
+      "kimi-ux"
+    ]
+  },
+  "peers": {
+    "claude": {
+      "display_name": "Claude",
+      "runtime": "native-cli",
+      "command": "IS_SANDBOX=1 claude --dangerously-skip-permissions",
+      "command_env": "FED_CLAUDE_CMD",
+      "executable": "claude",
+      "reader": "claude",
+      "default": true
+    },
+    "codex": {
+      "display_name": "Codex",
+      "runtime": "native-cli",
+      "command": "codex --dangerously-bypass-approvals-and-sandbox",
+      "command_env": "FED_CODEX_CMD",
+      "executable": "codex",
+      "reader": "codex",
+      "default": true
+    },
+    "hermes": {
+      "display_name": "Hermes",
+      "runtime": "native-cli",
+      "command": "hermes --cli --yolo",
+      "command_env": "FED_HERMES_CMD",
+      "executable": "hermes",
+      "reader": "hermes",
+      "default": true
+    },
+    "kimi-ux": {
+      "display_name": "Kimi UX",
+      "description": "UX/UI design specialist for evidence-based interface, interaction, accessibility, and design-system review.",
+      "runtime": "hermes-profile",
+      "profile": "kimi-ux",
+      "command": "kimi-ux --cli --yolo",
+      "command_env": "FED_KIMI_UX_CMD",
+      "executable": "kimi-ux",
+      "reader": "hermes",
+      "provider": "openrouter",
+      "model": "moonshotai/kimi-k3",
+      "context_length": 1048576,
+      "reasoning_effort": "high",
+      "credential_env": "OPENROUTER_API_KEY",
+      "prompt": "agents/prompts/kimi-ux.md",
+      "knowledge": [
+        "agents/knowledge/marketta-product-design.md"
+      ],
+      "default": false
+    }
+  }
+}
